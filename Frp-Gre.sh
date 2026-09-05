@@ -1,3 +1,4 @@
+ح}
 #!/bin/bash
 
 # ==========================================
@@ -89,8 +90,11 @@ add_iran_peer() {
     read -p "Ports to forward to this peer (e.g. 443,9010): " PORTS
 
     local PUB_IF=$(pub_if)
-    ip link add $IFNAME type gretap local 0.0.0.0 remote $FOREIGN_IP dev $PUB_IF 2>/dev/null \
-      || ip link add $IFNAME type gretap remote $FOREIGN_IP dev $PUB_IF
+    ip link del "$IFNAME" 2>/dev/null
+    if ! ip link add $IFNAME type gretap remote $FOREIGN_IP dev $PUB_IF; then
+        echo "❌ Failed to create tunnel interface $IFNAME. Aborting."
+        return 1
+    fi
     ip link set $IFNAME master $BR_IF
     ip link set $IFNAME mtu $MTU_VAL up
 
@@ -169,7 +173,8 @@ start_iran_hub_on_boot() {
     for f in $PEER_DIR/*.conf; do
         [[ -e "$f" ]] || continue
         source "$f"
-        ip link add $IFNAME type gretap remote $FOREIGN_IP dev $PUB_IF 2>/dev/null
+        ip link del "$IFNAME" 2>/dev/null
+        ip link add $IFNAME type gretap remote $FOREIGN_IP dev $PUB_IF
         ip link set $IFNAME master $BR_IF
         ip link set $IFNAME mtu $MTU_VAL up
         for p in $(echo "$PORTS" | tr ',' ' '); do
@@ -185,9 +190,12 @@ setup_foreign_peer() {
     read -p "Iran server public IP: " IRAN_IP
     read -p "This tunnel IP (must be unique, e.g. 10.10.10.2): " MY_TUN_IP
     local PUB_IF=$(pub_if)
+    ip link del gt-l2 2>/dev/null
     ip link show $BR_IF &>/dev/null && { ip link del $BR_IF 2>/dev/null; }
-    ip link add gt-l2 type gretap remote $IRAN_IP dev $PUB_IF 2>/dev/null \
-      || ip link add gt-l2 type gretap local 0.0.0.0 remote $IRAN_IP dev $PUB_IF
+    if ! ip link add gt-l2 type gretap remote $IRAN_IP dev $PUB_IF; then
+        echo "❌ Failed to create tunnel interface. Aborting."
+        return 1
+    fi
     ip link add $BR_IF type bridge
     ip link set gt-l2 master $BR_IF
     ip addr add $MY_TUN_IP/24 dev $BR_IF
@@ -221,7 +229,8 @@ start_foreign_on_boot() {
     source $FOREIGN_CONFIG
     smart_optimize
     local PUB_IF=$(pub_if)
-    ip link add gt-l2 type gretap remote $IRAN_IP dev $PUB_IF 2>/dev/null
+    ip link del gt-l2 2>/dev/null
+    ip link add gt-l2 type gretap remote $IRAN_IP dev $PUB_IF
     ip link add $BR_IF type bridge 2>/dev/null
     ip link set gt-l2 master $BR_IF
     ip addr add $MY_TUN_IP/24 dev $BR_IF 2>/dev/null
